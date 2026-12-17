@@ -1,15 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Qudi-CBS
+Author: F.Barho - adapted for Andor 888 and qudi-core-HiM by JB Fiche
+Created: 2024-11-27 -> translated into qudi-core-HiM on 2026-12-17
+This file contains a class for the Andor IXon 888 emCCD camera.
 
-This file contains the hardware class representing an andor iXon Ultra camera.
-
-This module was first created by F.Barho for the Ixon-897 and then adapted for the 888-ultra. Note that all error codes
-can be found here: "C:\Program Files\andor SDK\Python\pyAndorSDK2\pyAndorSDK2\atmcd_errors.py", together with examples.
-
-@author: JB. Fiche (original code from F. Barho)
-Created on Wed Nov 27 2024
-Modified with Claude code (Anthropic)
 -----------------------------------------------------------------------------------
 qudi-core is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
@@ -20,6 +14,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public
 You should have received a copy of the GNU General Public License along with Qudi. If not, see <http://www.gnu.org/licenses/>.
 -----------------------------------------------------------------------------------
 """
+
 # ======================================================================================================================
 # TODO (JB, 2026-09-22):
 #   - Spooling mode: make sure it is properly tested and only ever used when the user is specifically asking for it.
@@ -61,7 +56,6 @@ class IxonUltra(CameraInterface):
 
     andor_ultra_camera:
         module.Class: 'camera.andor.iXon888_ultra.IxonUltra'
-        sdk_location: 'C:\Program Files\andor SDK\Python\pyAndorSDK2'
         default_exposure: 0.05  # en s
         default_read_mode: 'FULLIMAGE'
         default_temperature: -60
@@ -70,7 +64,7 @@ class IxonUltra(CameraInterface):
         default_trigger_mode: 'INTERNAL'
     """
     # config options
-    _sdk_location = ConfigOption('sdk_location', missing='error')
+    _sdk_path = _max_frames_number_video = ConfigOption('sdk_path', missing='error')
     _default_exposure = ConfigOption('default_exposure', 0.05)  # default exposure value 0.1 s
     _default_read_mode = ConfigOption('default_read_mode', 'IMAGE')
     _default_temperature = ConfigOption('default_temperature', -60)
@@ -126,7 +120,7 @@ class IxonUltra(CameraInterface):
 
         try:
             self._sdk = atmcd("")  # Load the atmcd library
-            ret = self._sdk.Initialize(self._sdk_location)  # Initialize camera
+            ret = self._sdk.Initialize("/usr/local/etc/andor/")  # Initialize camera
         except Exception as e:
             self.log.error(f'andor iXon Ultra 888 Camera: could not load the SDK or initialise the camera: {e}.')
             return
