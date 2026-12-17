@@ -4,7 +4,24 @@ This file records the main changes made to the project.
 
 ## [Unreleased]
 
-Last updated: 2026-11-20
+Last updated: 2026-12-17
+
+### Single-axis piezo stage interface (objective focus piezo, PALM PIFOC)
+
+#### Changed
+
+- `interface/single_axis_piezo_stage_interface.py` rewritten (2026-12-17): `SingleAxisPiezoStage(Base)` for
+  single-axis piezo stages such as an objective focus piezo (PI PIFOC of the PALM microscope). Separate from the
+  multi-axis stage interface on purpose (focus logic instead of ROI logic, one axis: positions are floats, not
+  dictionaries of axes). Licence header in the style of the other interfaces.
+  - Conventions (class docstring): µm for every position and step; blocking moves (return once the target is
+    reached, with the new position); out-of-range requests refused with ValueError before any move; hardware
+    errors raised, not only logged; the controller axis name stays inside the driver.
+  - Abstract methods: `get_constraints()` (always 'unit': 'um', 'pos_min', 'pos_max', 'max_step'; drivers may
+    add keys), `get_pos()`, `move_abs(target_pos)`, `move_rel(step)`; each with parameters, return value and
+    exceptions documented. `is_moving` of the draft removed (blocking moves); unused typing imports removed.
+  - The PIFOC driver (`hardware/single_axis_piezo_stage/PI_pifoc.py`) is not changed yet and does not follow
+    the interface (returns error flags instead of positions, logs instead of raising, extra `get_status`).
 
 ### Hi-M SD: ZEN autofocus images sent to the server with the acquisitions
 
