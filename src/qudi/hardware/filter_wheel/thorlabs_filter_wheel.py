@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 """
-Author: F. Barho. Adapted to qudi-core by JB Fiche with chatGPT.
+Author: F. Barho. Adapted to qudi-core by JB Fiche with AI.
 Reformatted 2026-08-01.
 
 This module contains the hardware class representing a Thorlabs motorized filterwheel.
@@ -28,36 +28,18 @@ class ThorlabsMotorizedFilterWheel(FilterWheelInterface):
 
     Example config for copy-paste:
 
-    thorlabs_wheel:
-        module.Class: 'wheels.thorlabs_motorized_filter_wheel.ThorlabsMotorizedFilterWheel'
-        interface: 'COM6'
-        num_filters: 6
-        filterpositions:
-            - 1
-            - 2
-            - 3
-            - 4
-            - 5
-            - 6
-        filters:
-            - '700 +/- 37 nm'
-            - '600 +/- 25 nm'
-            - '488 - 491 / 561 nm'
-            - '525 +/- 22.5 nm'
-            - '617 +/- 36 nm'
-            - '460 +/- 25 nm'
-        allowed_lasers:
-            - [True, True, True, True]
-            - [True, True, True, True]
-            - [True, True, True, True]
-            - [True, True, True, True]
-            - [True, True, True, False]
-            - [True, False, True, True]
-
-            # please specify for all elements corresponding information in the same order
-            # allowed lasers:
-            # entries corresponding to [laser1_allowed, laser2_allowed, laser3_allowed, laser4_allowed, ..]
-            # see also the config for the daq ao output to associate a laser number to a wavelength
+      filter_wheel:
+        module.Class: 'filter_wheel.thorlabs_filter_wheel.ThorlabsMotorizedFilterWheel'
+        options:
+          com_port: 'ASRL/dev/serial/by-id/usb-THORLABS_FW102C_FILTER_WHEEL_17012401591-if00-port0::INSTR'
+          filter_definitions:
+            - position: 1
+              name: 700 +/- 37 nm
+              allowed_wavelengths_nm:
+                - 405
+                - 488
+                - 561
+                - 640
 
     Description of the hardware provided by Thorlabs:
         These stepper-motor-driven filter wheels are designed for use in a host of automated applications including
@@ -67,35 +49,54 @@ class ThorlabsMotorizedFilterWheel(FilterWheelInterface):
         by the user.
     """
     # config options
-    interface = ConfigOption('interface', 'COM6', missing='error')
-
-    _num_filters = ConfigOption('num_filters', 6)
-    _filternames = ConfigOption('filters', missing='error')
-    _positions = ConfigOption('filterpositions', missing='error')
-    _allowed_lasers = ConfigOption('allowed_lasers', missing='error')
+    _com_port = ConfigOption('com_port', missing='error')
+    _filter_definitions = ConfigOption('filter_definitions', missing='error')
 
     # attributes
     _rm = None
-    _inst = None
+    _fw = None
+    _filters_by_position = {}
+    position = 1
 
     def on_activate(self):
         """ Module activation method. """
         self._rm = visa.ResourceManager()
         try:
-            self._inst = self._rm.open_resource(self.interface, baud_rate=115200, write_termination='\r',
-                                                read_termination='\r')
+            self._fw = self._rm.open_resource(
+                self._com_port,
+                baud_rate=115200,
+                write_termination="\r",
+                read_termination="\r",
+            )
+
             idn = self._query('*idn?')
-            self.log.debug('Connected to : {}'.format(idn))
+            self.log.info('Connected to : {}'.format(idn))
         except visa.VisaIOError as e:
             self.log.error(f'Thorlabs filter wheel: Connection failed: {e} Check if device is switched on.')
 
-        if len(self._filternames) != self._num_filters or len(self._positions) != self._num_filters or len(
-                self._allowed_lasers) != self._num_filters:
-            self.log.warning('Please specify name, position, and allowed lasers for each filter')
+        # define the filters by names
+        for definition in self._filter_definitions:
+            position = int(definition["position"])
+
+            if position in self._filters_by_position:
+                self.log.error(f"Filter position {position} is defined more than once.")
+
+            self._filters_by_position[position] = {
+                "name": str(definition["name"]),
+                "allowed_wavelengths_nm": tuple(
+                    int(wavelength)
+                    for wavelength
+                    in definition["allowed_wavelengths_nm"]
+                ),
+            }
+
+        # if len(self._filternames) != self._num_filters or len(self._positions) != self._num_filters or len(
+        #         self._allowed_lasers) != self._num_filters:
+        #     self.log.warning('Please specify name, position, and allowed lasers for each filter')
 
     def on_deactivate(self):
         """ Disconnect from hardware on deactivation. """
-        self._inst.close()
+        self._fw.close()
         self._rm.close()
 
     # ----------------------------------------------------------------------------------------------------------------------
@@ -104,7 +105,7 @@ class ThorlabsMotorizedFilterWheel(FilterWheelInterface):
 
     def get_position(self):
         """ Get the current position, from 1 to 6 (or 12).
-         :return int position: number of the filterwheel position that is currently set """
+         @return position (int): number of the filterwheel position that is currently set """
         position = self._query('pos?')
         return int(position)
 
@@ -112,44 +113,29 @@ class ThorlabsMotorizedFilterWheel(FilterWheelInterface):
         """ Set the position to a given value.
         The wheel will take the shorter path. If upward or downward are equivalent, the wheel take the upward path.
 
-        :param: int target_position: position number
-        :return: int error code: ok = 0
+        @param: target_position (int): position number
+        @return: error code (int): ok = 0 - error = -1
         """
-        if target_position < self._num_filters + 1:
-            res = self._write("pos={}".format(int(target_position)))
-            err = 0
+        if target_position in self._filters_by_position:
+            res = self._write(f"pos={int(target_position)}")
+            self.log.info(res)
+            return res
         else:
-            self.log.error('Can not go to filter {0}. Filterwheel has only {1} positions'.format(target_position,
-                                                                                                 self._num_filters))
-            err = -1
-        return err
+            self.log.error(f'Can not go to filter {target_position}. No filter was defined for the selected position')
+            return -1
 
     def get_filter_dict(self):
-        """ Retrieves a dictionary with the following entries:
-                    {'filter1': {'label': 'filter1', 'name': str(name), 'position': 1, 'lasers': bool list},
-                     'filter2': {'label': 'filter2', 'name': str(name), 'position': 2, 'lasers': bool list},
-                    ...
-                    }
-
-                    # all positions of the filterwheel must be defined even when empty.
-                    Match the dictionary key 'filter1' to the position 1 etc.
-
-        :return: dict filter_dict
+        """ Return the filter definition as a dictionary.
+        {
+            1: {'name': '700 +/- 37 nm', 'allowed_wavelengths_nm': (405, 488, 561, 640)},
+            2: {'name': '600 +/- 25 nm', 'allowed_wavelengths_nm': (405, 488, 561, 640)},
+            3: {'name': '488 - 491 / 561 nm', 'allowed_wavelengths_nm': (405, 488, 561, 640)},
+            4: {'name': '525 +/- 22.5 nm', 'allowed_wavelengths_nm': (405, 488, 561, 640)},
+            5: {'name': '617 +/- 36 nm', 'allowed_wavelengths_nm': (405, 488, 561)},
+            6: {'name': '460 +/- 25 nm', 'allowed_wavelengths_nm': (405, 561, 640)}
+       }
         """
-        filter_dict = {}
-
-        for i, item in enumerate(
-                self._filternames):  # use any of the lists retrieved as config option, just to have an index variable
-            label = 'filter{}'.format(i + 1)  # create a label for the i's element in the list starting from 'filter1'
-
-            dic_entry = {'label': label,
-                         'name': self._filternames[i],
-                         'position': self._positions[i],
-                         'lasers': self._allowed_lasers[i]}
-
-            filter_dict[dic_entry['label']] = dic_entry
-
-        return filter_dict
+        return self._filters_by_position
 
     # ----------------------------------------------------------------------------------------------------------------------
     # Helper functions
@@ -157,16 +143,16 @@ class ThorlabsMotorizedFilterWheel(FilterWheelInterface):
 
     def _query(self, text):
         """ Send query, get and return answer
-        :param: str text: query to be send
-        :return: str answer: string read from hardware communication port """
-        echo = self._write(text)
-        answer = self._inst.read()
+        @param: text (str): query to be sent
+        @return: answer (str): string read from hardware communication port """
+        self._write(text)
+        answer = self._fw.read()
         return answer
 
     def _write(self, text):
         """ Write command, do not expect answer.
-         :param: str text: string to be written to hardware communication port
-         :return: str echo: string read from hardware communication port """
-        self._inst.write(text)
-        echo = self._inst.read()
+         @param: text (str): string to be written to hardware communication port
+         @return: echo (str): string read from hardware communication port """
+        self._fw.write(text)
+        echo = self._fw.read()
         return echo
