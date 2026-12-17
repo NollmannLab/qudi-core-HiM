@@ -82,11 +82,11 @@ class SingleAxisPiezoStage(Base):
         pass
 
     @abstractmethod
-    def move_rel(self, step: float) -> float:
+    def move_rel(self, step_dist: float) -> float:
         """Move by a step from the current position and wait until the target is reached.
 
         Args:
-            step: displacement (µm), positive or negative, abs(step) <= max_step.
+            step_dist: displacement (µm), positive or negative, abs(step) <= max_step.
 
         Returns:
             float: new position (µm), read once the move is done.

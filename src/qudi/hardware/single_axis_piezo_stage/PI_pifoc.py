@@ -44,8 +44,8 @@ class PIFOC(SingleAxisPiezoStage):
           starting_pos: 20  #in um
     """
     # config options
-    _controllername = ConfigOption('controllername', missing='error')
-    _serialnum = ConfigOption('serialnumber', missing='error')
+    _controller_name = ConfigOption('controller_name', missing='error')
+    _serial_num = ConfigOption('serial_number', missing='error')
     _pos_min = ConfigOption('pos_min', 0, missing='warn')  # in um
     _pos_max = ConfigOption('pos_max', 100, missing='warn')  # in um
     _max_step = ConfigOption('max_step', 1, missing='warn')  # in um
@@ -63,7 +63,7 @@ class PIFOC(SingleAxisPiezoStage):
         try:
             # initalize the dll
             self._gateway = PIUSB()
-            self._gateway.connect(serialnumber=self._serialnum, vid=0x1A72, pid=0x100A)
+            self._gateway.connect(serialnumber=self._serial_num, vid=0x1A72, pid=0x100A)
             self._pidevice = GCSCommands(GCSMessages(self._gateway))
             self.log.info(f"Connected: {self._pidevice.qIDN().strip()}")
 
@@ -75,36 +75,19 @@ class PIFOC(SingleAxisPiezoStage):
             # enable the axis
             pitools.startup(self._pidevice)
 
-            max_range = pitools.getmaxtravelrange(self._pidevice, self._axes)
-            self.log.debug(f'Controller travel range: {max_range}')
-
             # move piezo to its starting position
             if not self._pos_min <= self._starting_pos <= self._pos_max:
                 self.log.error(f'starting_pos {self._starting_pos} outside [{self._pos_min}, {self._pos_max}]')
             self.move_abs(self._starting_pos)
 
         except Exception as e:
-            self._close()
+            self.on_deactivate()
             self.log.error(f'Physik Instrumente PIFOC: Connection failed: {e}.')
 
     def on_deactivate(self):
         """ Stop all displacement and close connection when deactivating the module.
         """
-        try:
-            pitools.stopall(self._pidevice)
-        except Exception as e:
-            self.log.error(f'')
-        self._close(f'Physik Instrumente PIFOC: stop all failed: {e}.')
-
-    def _close(self):
-        for name in ('_pidevice', '_gateway'):
-            obj = getattr(self, name)
-            if obj is not None:
-                try:
-                    obj.close()
-                except Exception as err:
-                    self.log.warning(f'PIFOC: closing {name} failed: {err}')
-                setattr(self, name, None)
+        pitools.stopall(self._pidevice)
 
 
     def get_constraints(self):
@@ -173,7 +156,5 @@ class PIFOC(SingleAxisPiezoStage):
         """ Get the status of the stage.
         @return bool: return False if the servo motor is not available
         """
-        err = pitools.getservo(self._pidevice)
-        status_dict = {}
-        status_dict[self._axis_label] = err
-        return status_dict
+        status = pitools.getservo(self._pidevice, self._axis_label)
+        return status[self._axis_label]
