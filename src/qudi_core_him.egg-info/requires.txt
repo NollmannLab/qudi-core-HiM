@@ -1,4 +1,4 @@
-qudi-core
+qudi-core>=1.7.0
 
 [dev-lint-format]
 ruff==0.7.0
